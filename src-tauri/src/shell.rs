@@ -8,6 +8,10 @@ use std::sync::OnceLock;
 
 /// The interactive login shell's PATH, asked once.
 fn login_path() -> Option<&'static str> {
+    // Windows: no POSIX login shell; GUI apps already get the full PATH.
+    if cfg!(windows) {
+        return None;
+    }
     static PATH: OnceLock<Option<String>> = OnceLock::new();
     PATH.get_or_init(|| {
         // Markers: an interactive shell may print its own things (motd, prompts).
@@ -27,7 +31,8 @@ pub fn which(name: &str, given: Option<&str>) -> Option<PathBuf> {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
     let dirs = login_path()
         .into_iter()
         .flat_map(|p| p.split(':').map(PathBuf::from).collect::<Vec<_>>())
@@ -40,8 +45,31 @@ pub fn which(name: &str, given: Option<&str>) -> Option<PathBuf> {
             PathBuf::from("/usr/bin"),
             PathBuf::from("/home/linuxbrew/.linuxbrew/bin"),
             PathBuf::from("/snap/bin"),
-        ]);
-    dirs.map(|d| d.join(name)).find(|p| p.is_file())
+        ])
+        .chain(windows_dirs());
+    // Windows executables carry an extension (gh.exe, claude.cmd).
+    let exts: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat"] } else { &[""] };
+    dirs.flat_map(|d| exts.iter().map(move |e| d.join(format!("{name}{e}")))).find(|p| p.is_file())
+}
+
+/// Usual Windows install folders, for when the app was started with a stale PATH.
+fn windows_dirs() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let var = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let mut dirs = Vec::new();
+    for pf in [var("ProgramFiles"), var("ProgramFiles(x86)")].into_iter().flatten() {
+        dirs.push(pf.join("GitHub CLI"));
+    }
+    if let Some(local) = var("LOCALAPPDATA") {
+        dirs.push(local.join("Programs").join("GitHub CLI"));
+        dirs.push(local.join("Microsoft").join("WinGet").join("Links"));
+    }
+    if let Some(roaming) = var("APPDATA") {
+        dirs.push(roaming.join("npm"));
+    }
+    dirs
 }
 
 /// The PATH to give child processes: the login shell's, so tools they call

@@ -18,6 +18,7 @@ pub fn run() {
         .manage(claude::ClaudeState::default())
         .invoke_handler(tauri::generate_handler![
             github::auth_status,
+            github::forget_token,
             github::inbox,
             github::recent_repos,
             github::owners,

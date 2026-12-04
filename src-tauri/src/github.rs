@@ -182,6 +182,13 @@ fn slug(owner: &str, repo: &str) -> Result<String> {
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
+/// Drop the cached token so the next request asks `gh` again (Refresh calls
+/// this, to pick up a new login or newly granted scopes).
+#[tauri::command]
+pub fn forget_token(gh: State<'_, GitHub>) {
+    gh.forget_token();
+}
+
 /// Check the login (and remember the `gh` path from Settings); returns the viewer.
 #[tauri::command]
 pub async fn auth_status(gh: State<'_, GitHub>, gh_path: Option<String>) -> Result<Value> {
